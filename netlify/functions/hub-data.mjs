@@ -1,86 +1,133 @@
-// Single authenticated gateway for the hub's operational data:
-// key checkouts, pass-down entries, BOLO advisories, and report lookup.
-// Forwards whitelisted actions to Apps Script with the server-side token
-// and stamps the verified officer identity onto every write.
+// GET /api/hub-data — asks Apps Script for the dashboard payload (hubData
+// action), normalizes field-name aliases, and returns a stable shape.
 
-import { json, getBackendConfig, requireOfficer, isSupervisor, errorResponse } from "./lib/shared.mjs";
-
-const ALLOWED_ACTIONS = new Set([
-  "keyCheckout", "keyReturn", "listOpenKeys",
-  "eqpCheckout", "eqpReturn", "listOpenEqp", "checkoutNames",
-  "passdownSubmit", "listPassdown",
-  "boloSubmit", "boloResolve", "listBolos",
-  "announceSubmit", "announceExpire", "listAnnouncements",
-  "listFollowUps", "closeFollowUp", "statsSummary",
-  "lookupReport"
-]);
-
-// Command-tier actions: only supervisors may call these.
-const SUPERVISOR_ACTIONS = new Set(["announceSubmit", "announceExpire", "closeFollowUp"]);
-
-// Fields the verified identity overrides on each write action.
-const IDENTITY_FIELDS = {
-  keyCheckout: "issuingOfficer",
-  keyReturn: "returningOfficer",
-  eqpCheckout: "issuingOfficer",
-  eqpReturn: "returningOfficer",
-  passdownSubmit: "officer",
-  boloSubmit: "postedBy",
-  boloResolve: "resolvedBy",
-  announceSubmit: "postedBy",
-  announceExpire: "removedBy",
-  closeFollowUp: "closedBy"
+const JSON_HEADERS = {
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store"
 };
 
-export default async (request) => {
-  if (request.method !== "POST") return json(405, { ok: false, error: "Method not allowed." });
+export default async function handler(request) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: JSON_HEADERS });
+  }
+
+  const appsScriptUrl = process.env.APPS_SCRIPT_URL || process.env.GAS_WEB_APP_URL;
+  const apiToken = process.env.APPS_SCRIPT_TOKEN || process.env.GAS_API_TOKEN;
+
+  if (!appsScriptUrl) {
+    return json(emptyPayload("Missing APPS_SCRIPT_URL / GAS_WEB_APP_URL."), 502);
+  }
+
+  if (!apiToken) {
+    return json(emptyPayload("Missing APPS_SCRIPT_TOKEN / GAS_API_TOKEN."), 502);
+  }
 
   try {
-    const session = await requireOfficer(request);
-    const { url, token } = getBackendConfig();
-
-    let body;
-    try {
-      body = JSON.parse(await request.text());
-    } catch {
-      return json(400, { ok: false, error: "Invalid JSON request." });
-    }
-
-    const action = String(body.action || "");
-    if (!ALLOWED_ACTIONS.has(action)) {
-      return json(400, { ok: false, error: "Unknown action." });
-    }
-
-    if (SUPERVISOR_ACTIONS.has(action) && session.enabled && !isSupervisor(session.officer)) {
-      return json(403, { ok: false, error: "Supervisor access required." });
-    }
-
-    const payload = { ...body, action, token };
-
-    if (session.enabled && session.officer) {
-      const verifiedName = session.officer.name || session.officer.email;
-      const field = IDENTITY_FIELDS[action];
-      if (field && verifiedName) payload[field] = verifiedName;
-    }
-
-    const response = await fetch(url, {
+    const res = await fetch(appsScriptUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(payload)
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8",
+        Accept: "application/json"
+      },
+      body: JSON.stringify({ action: "hubData", token: apiToken })
     });
 
-    const text = await response.text();
-    let result;
+    const text = await res.text();
+
+    let data;
     try {
-      result = JSON.parse(text);
+      data = JSON.parse(text);
     } catch {
-      return json(502, { ok: false, error: "Apps Script did not return JSON.", status: response.status });
+      throw new Error(`Apps Script did not return JSON: ${text.slice(0, 300)}`);
     }
 
-    return json(response.ok ? 200 : response.status, result);
-  } catch (err) {
-    return errorResponse(err);
+    if (data.ok === false) {
+      throw new Error(data.error || "Apps Script returned ok:false.");
+    }
+
+    return json(normalizeHubData(data));
+  } catch (error) {
+    return json(
+      {
+        ...emptyPayload("Hub data request failed."),
+        detail: error.message || String(error)
+      },
+      502
+    );
   }
-};
+}
 
 export const config = { path: "/api/hub-data" };
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+}
+
+function emptyPayload(error) {
+  return {
+    ok: false,
+    error,
+    keysAndEquipmentOut: [],
+    passdownEntries: [],
+    activeBolos: [],
+    openReports: [],
+    pendingApprovalReports: [],
+    recentDailyActivity: [],
+    keysAndEquipmentOutCount: 0,
+    timestamp: new Date().toISOString()
+  };
+}
+
+function normalizeHubData(data = {}) {
+  const keysAndEquipmentOut =
+    firstArray(data.keysAndEquipmentOut, data.keysEquipmentOut, data.openKeys, data.keysOut, data.openCheckouts) || [];
+
+  const passdownEntries =
+    firstArray(data.passdownEntries, data.passdown, data.passdowns) || [];
+
+  const activeBolos =
+    firstArray(data.activeBolos, data.bolos, data.activeBOLOs) || [];
+
+  const openReports =
+    firstArray(data.openReports, data.reportsOpen, data.followUps) || [];
+
+  const pendingApprovalReports =
+    firstArray(data.pendingApprovalReports, data.pendingApprovals, data.reportsPendingApproval) ||
+    openReports.filter((report) => {
+      const approval = String(report?.approvalStatus || "").trim().toLowerCase();
+      const status = String(report?.status || "").trim().toLowerCase();
+      return approval === "pending" || status === "pending approval";
+    });
+
+  const recentDailyActivity =
+    firstArray(data.recentDailyActivity, data.dailyActivityEntries, data.dailyActivity) || [];
+
+  return {
+    ok: data.ok !== false,
+    timestamp: data.timestamp || new Date().toISOString(),
+    keysAndEquipmentOut,
+    passdownEntries,
+    activeBolos,
+    openReports,
+    pendingApprovalReports,
+    recentDailyActivity,
+    keysAndEquipmentOutCount: keysAndEquipmentOut.length,
+    passdownCount: passdownEntries.length,
+    activeBoloCount: activeBolos.length,
+    openReportCount: openReports.length,
+    pendingApprovalCount: pendingApprovalReports.length,
+    recentDailyActivityCount: recentDailyActivity.length,
+    counts: {
+      keysAndEquipmentOut: keysAndEquipmentOut.length,
+      passdown: passdownEntries.length,
+      activeBolos: activeBolos.length,
+      openReports: openReports.length,
+      pendingApprovalReports: pendingApprovalReports.length,
+      recentDailyActivity: recentDailyActivity.length
+    }
+  };
+}
+
+function firstArray(...values) {
+  return values.find((value) => Array.isArray(value));
+}

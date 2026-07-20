@@ -1,40 +1,52 @@
-PHS SECURITY HUB v3 - GITHUB UPLOAD CHECKLIST
+PHS SECURITY HUB — GITHUB / NETLIFY CHECKLIST
 
-Your repo root should show these files/folders:
+1. BACK UP
+[ ] Download the current GitHub repository as a ZIP.
+[ ] Make a backup copy of the current Google Sheet.
 
-public/
-netlify/
-google-apps-script/
-docs/
-.github/
-netlify.toml
-package.json
-.gitignore
-.env.example
-README.md
-GITHUB-UPLOAD-CHECKLIST.txt
+2. GITHUB
+[ ] Unzip this package.
+[ ] Upload the CONTENTS of the package to the repository root.
+[ ] Confirm public/, netlify/, google-apps-script/, and docs/ are at the root.
+[ ] Commit the replacement files.
 
-Do NOT upload a real .env file.
-Do NOT put APPS_SCRIPT_URL, APPS_SCRIPT_TOKEN, Auth0 values, or the
-calendar ICS links in GitHub. Those live ONLY in Netlify env vars.
+3. GOOGLE APPS SCRIPT
+[ ] Replace Code.gs with google-apps-script/Code.gs.
+[ ] Replace appsscript.json with the included file.
+[ ] Save.
+[ ] Run setup() once. This installs the daily 2 PM summary trigger.
+[ ] Copy the API token from the execution log if it changed.
+[ ] Run configureDailySummaryRecipients("twood9083@gmail.com,lead-email@pembrokehill.org") with the real lead email.
+[ ] Run sendDailySummaryTest() and confirm the test email arrives.
+[ ] Deploy > Manage deployments > Edit > New version > Deploy.
+[ ] Continue using the /exec URL.
 
-Netlify settings:
-Build command: leave blank
-Publish directory: public
-Functions directory: netlify/functions
+4. NETLIFY ENVIRONMENT VARIABLES
+[ ] APPS_SCRIPT_URL is the Apps Script /exec URL.
+[ ] APPS_SCRIPT_TOKEN matches the token from setup().
+[ ] SUPERVISOR_PIN is set to a supervisor-only PIN.
+[ ] Optional: SUPERVISOR_SESSION_HOURS=8.
+[ ] Optional: SUPERVISOR_SESSION_SECRET is set to a long random value.
 
-Deployment steps: docs/DEPLOYMENT.md (follow in order).
+5. NETLIFY BUILD SETTINGS
+[ ] Build command is blank.
+[ ] Publish directory is public.
+[ ] Functions directory is netlify/functions.
 
-New in v3:
-- Dashboard: 14-day calendar, weather, gates-now, keys-out, BOLO board,
-  pass-down recap, report lookup, quick contacts
-- PHS-#### / DAR-#### / KEY-#### sequential report numbering
-- Key/Keycard Checkout (KC-03) with return workflow
-- Shift Pass-Down (PD-04)
-- Gates tab + live scheduled-status widget (sample data until real
-  schedules are added to public/data/gates-schedule.json)
-- Post Orders tab (PDF placeholders in public/data/post-orders.json)
-- Officer logins via Auth0 across all pages and APIs
-- Night mode, installable app (PWA), upgraded confirmation screen
-- Chunked 50 MB uploads, streamed downloads
-- 6 AM morning digest email
+6. TEST
+[ ] Overview image displays.
+[ ] Light/dark appearance toggle works.
+[ ] Daily Activity submits with actual date/time.
+[ ] Incident Report submits with People Involved selection.
+[ ] Supervisor remains hidden until the PIN is accepted.
+[ ] Report approval actions work.
+[ ] Keys/equipment checkout and return work.
+[ ] Pass-down saves and filters work.
+[ ] B.O.L.O. posting and resolution work.
+[ ] Daily summary email lists the previous 24 hours of actions.
+[ ] Gates & Fences displays inside Resources.
+[ ] Attachments save to the private Google Drive upload folder.
+
+PATCH NOTE: Run setup() after this upload so existing sheets get the Start Time and End Time columns.
+
+PATCH NOTE: The daily email summary uses Apps Script MailApp and a time-based trigger. The included appsscript.json adds the required mail and trigger scopes.

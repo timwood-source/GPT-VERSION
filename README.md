@@ -1,70 +1,200 @@
-# PHS Security Hub — v4.1
+# PHS Security Hub
 
-The security operations hub for Pembroke Hill School: one signed-in site for
-the daily dashboard, incident reporting, daily activity logs, vendor key
-checkouts, shift pass-down, gate schedules, and post orders.
+A responsive security operations hub for Pembroke Hill School. The application combines officer reporting, key and equipment accountability, pass-down notes, B.O.L.O.s, supervisor approval, private attachments, and operational references in one deployable Netlify project.
 
-**Deployment: follow `docs/DEPLOYMENT.md` step by step.**
+## Included in this build
 
-## What this build includes
+- Modern responsive interface for desktop, tablet, and mobile.
+- Pembroke Hill-inspired navy, red, white, and gold visual system.
+- Light and dark appearance modes with browser preference persistence.
+- Campus aerial image integrated into the Overview page.
+- Purpose-driven dashboard cards for keys out, flagged pass-downs, active B.O.L.O.s, and reports awaiting approval.
+- Distinct Daily Activity and Incident Report workflows.
+- Actual date and time fields for Daily Activity and Incident Reports.
+- Dynamic People Involved section with multiple-person support:
+  - Name required
+  - Role required: Witness, Victim, Person of Interest, Other
+  - Student Yes/No required
+  - Date of birth optional
+  - Phone optional
+- Incident priority and narrative fields.
+- Private photo/PDF attachment handling through Google Drive.
+- PIN-protected Supervisor Review.
+- Server-side verification for supervisor approval and status changes.
+- Report approval flow:
+  - Pending Approval
+  - Approved
+  - Needs Correction
+  - Reviewed
+  - Resolved
+- Embedded Gates & Fences reference site at `https://phsgates.netlify.app/`.
+- Accessible landmarks, skip link, labeled controls, keyboard-friendly navigation, and large touch targets.
+- Native ES modules with no frontend build command required.
+- Daily 2 PM email summary covering actions from the previous 24 hours.
 
-- **Dashboard** — 14-day calendar (home athletics + faculty feeds), weather,
-  "Gates right now" (scheduled status), "Keys out" badge, active BOLO/advisory
-  board, recent pass-downs, report lookup by number, and quick contacts.
-- **Sequential report numbering** — Incident Reports file as `PHS-0001…`,
-  Daily Activity Logs as `DAR-0001…`, key checkouts as `KEY-0001…`. Numbers
-  are generated server-side in Apps Script under a lock (no duplicates), and
-  the confirmation screen shows the number big with a copy button.
-- **Key / Keycard Checkout (KC-03)** — vendor name, company, badge, key (from
-  a managed list), issue time, issuing officer. Open checkouts list on the hub;
-  any officer can record a return.
-- **Shift Pass-Down (PD-04)** — quick entries with a flag for items that need
-  attention today; last 24h shows on the dashboard.
-- **BOLO / advisories** — trespass warnings, vehicles of interest, custody
-  flags. Advisories auto-expire on their end date.
-- **Gates** — the gate dashboard merged in as a tab, driven by
-  `public/data/gates-schedule.json` (currently SAMPLE data), with live
-  scheduled open/closed status.
-- **Post Orders** — PO-01 / EP-02 / GE-03 sections rendered from
-  `public/data/post-orders.json`; PDFs live in `public/docs/post-orders/`.
-- **Officer logins** — the whole hub (pages and APIs) sits behind individual
-  Auth0 accounts; "Submitted by" auto-fills from the verified session. Until
-  Auth0 env vars are set, the hub runs open with a warning banner.
-- **Night mode** — auto after dark, manual toggle in the top bar.
-- **Installable app** — pin to a phone home screen; opens full-screen.
-- **50 MB attachments that actually work** — large files upload in ~3 MB
-  chunks (each request stays under serverless limits) and download as a single
-  streamed file.
-- **6 AM morning digest** — yesterday's reports by type, open follow-ups,
-  keys still out overnight, and active advisories, emailed by Apps Script.
+## Architecture
 
-## Environment variables (Netlify — never in GitHub)
+```text
+Browser
+  ↓
+Netlify static site + Netlify Functions
+  ↓
+Google Apps Script web app
+  ↓
+Google Sheets + private Google Drive uploads
+```
 
-| Variable | Purpose |
-|---|---|
-| `GAS_BACKEND_URL` or `APPS_SCRIPT_URL` | Apps Script `/exec` URL |
-| `GAS_API_TOKEN` or `APPS_SCRIPT_TOKEN` | Apps Script API token |
-| `AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_AUDIENCE` | Officer logins (unset = open mode + banner) |
-| `RSCHOOL_ICS_URL` | Athletics iCal feed (treat as secret) |
-| `VERACROSS_ICS_URL` | Faculty calendar ICS link (treat as secret) |
-| `HOME_KEYWORDS` | Optional; home-game filter keywords (default `pembroke`) |
-| `WEATHER_LAT`, `WEATHER_LON` | Optional; default Ward Parkway campus |
+The browser never receives the Apps Script URL, Apps Script API token, supervisor PIN, or supervisor signing secret.
 
-## Where to edit common items
+## Repository structure
 
-| Need | Edit |
-|---|---|
-| Gate schedules | `public/data/gates-schedule.json` |
-| Post order documents | `public/docs/post-orders/` + `public/data/post-orders.json` |
-| Quick contacts | `public/data/contacts.json` |
-| Key/keycard list, BOLO types, shifts, digest hour | `CONFIG` in `google-apps-script/Code.gs` |
-| Visual design | `public/styles.css`, `public/index.html` |
-| Form/dashboard behavior | `public/app.js` |
-| API behavior | `netlify/functions/*.mjs` |
+```text
+public/
+  index.html
+  assets/
+  data/
+  js/
+    pages/
+  styles/
+netlify/
+  functions/
+google-apps-script/
+docs/
+netlify.toml
+.env.example
+```
 
-## Notes
+## Required Netlify environment variables
 
-- Apps Script still uses no DriveApp/GmailApp; attachments live in Netlify
-  Blobs and the Sheet stores links only. Attachment links are bearer links —
-  treat the Sheet as sensitive.
-- Project history and decisions: `docs/PROJECT-NOTES.md`.
+Set these in Netlify. Do not commit real values to GitHub.
+
+```text
+APPS_SCRIPT_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
+APPS_SCRIPT_TOKEN=YOUR_APPS_SCRIPT_TOKEN
+SUPERVISOR_PIN=YOUR_SUPERVISOR_PIN
+```
+
+Optional:
+
+```text
+SUPERVISOR_SESSION_HOURS=8
+SUPERVISOR_SESSION_SECRET=OPTIONAL_LONG_RANDOM_SECRET
+```
+
+The supervisor session defaults to 8 hours and is stored in browser session storage. Closing the browser tab or selecting **Lock supervisor** removes the local session.
+
+## Netlify settings
+
+```text
+Build command: leave blank
+Publish directory: public
+Functions directory: netlify/functions
+```
+
+The included `netlify.toml` already defines the publish and functions directories.
+
+## Google Apps Script setup
+
+1. Open the Apps Script project bound to the Security Hub Google Sheet.
+2. Replace `Code.gs` with `google-apps-script/Code.gs` from this repository.
+3. Replace `appsscript.json` with the included file.
+4. Save.
+5. Run `setup()` once.
+6. Copy the API token from the execution log into Netlify as `APPS_SCRIPT_TOKEN`.
+7. Confirm the daily summary recipients. By default, the script includes `twood9083@gmail.com`. To add the Security Lead, run this once from Apps Script, replacing the second address with the lead email:
+
+```javascript
+configureDailySummaryRecipients("twood9083@gmail.com,lead-email@pembrokehill.org")
+```
+
+8. Deploy the Apps Script project as a web app.
+
+Use:
+
+```text
+Execute as: Me
+Who has access: Anyone
+Use the /exec URL, not /dev
+```
+
+After every `Code.gs` update:
+
+```text
+Deploy → Manage deployments → Edit → New version → Deploy
+```
+
+## New sheet columns added by setup()
+
+### Incident Reports
+
+- Incident Date
+- Incident Time
+- People Involved
+- Approval Status
+- Approved At
+- Approved By
+- Approval Notes
+
+### Daily Activity
+
+- Activity Date
+- Activity Time
+- Start Time
+- End Time
+
+### Report Actions
+
+- Timestamp
+- Report ID
+- Action
+- Status
+- Actor
+- Notes
+
+`setup()` adds missing columns to existing sheets without deleting current records. New form submissions are written by header name rather than fixed column position, which helps prevent data from drifting into the wrong column when fields are added later.
+
+## Daily 2 PM email summary
+
+`setup()` installs a time-based Apps Script trigger for `sendDailySummaryEmail()` at approximately 2:00 PM Central time each day. Google time-based triggers may run a few minutes around the requested time, because even automation apparently needs a window.
+
+The email lists Security Hub actions from the previous 24 hours:
+
+- Incident Reports submitted
+- Report approval / status actions
+- Daily Activity entries
+- Key / equipment checkouts and returns
+- Pass-down entries
+- B.O.L.O. posts and resolutions
+
+Recipient setup:
+
+```javascript
+configureDailySummaryRecipients("twood9083@gmail.com,lead-email@pembrokehill.org")
+```
+
+Manual test from Apps Script:
+
+```javascript
+sendDailySummaryTest()
+```
+
+The Apps Script manifest includes the mail and trigger scopes required for this feature.
+
+## Attachment behavior
+
+Attachments are private by default. The Apps Script project uses the advanced Drive service and the `drive.file` scope so it can manage only files created by the application.
+
+The current browser-to-Netlify-to-Apps-Script upload path is intentionally limited to 3 files at 4 MB each. Larger uploads require a different direct-to-storage upload design and should not be enabled by only changing the browser validation.
+
+Share the `PHS Security Hub Uploads` folder only with approved users who need attachment access.
+
+## Security notes
+
+- Do not commit `.env`, API tokens, supervisor PINs, or session secrets.
+- Include only operationally necessary sensitive information in reports.
+- PIN access is stronger than hiding a menu item, but school-account authentication and role-based access would be the preferred long-term model.
+- The site is marked `noindex, nofollow`, but that is not an access-control mechanism.
+
+## Deployment
+
+Use `docs/UPDATE-STEPS.md` for the exact upgrade sequence and `docs/BUILD-OUTLINE.md` for the component and maintenance guide.
